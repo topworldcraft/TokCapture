@@ -1,6 +1,0 @@
-{
-  "name": "TokCapture",
-  "description": "Record TikTok LIVE broadcast sources directly at the highest stream quality available — clean MP4 video ready for Premiere, CapCut, and Final Cut.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
