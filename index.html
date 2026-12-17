@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rakam — LIVE recorder</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+html,body{background:#0b0b0a}
+:root{--fg:#f2efe6;--mut:#96938a;--line:#2a2926;--card:#131312;--red:#ff4d2e}
+*{box-sizing:border-box;margin:0;padding:0}
+body{color:var(--fg);font:14px/1.5 "DM Mono",ui-monospace,monospace;-webkit-font-smoothing:antialiased}
+main{max-width:1040px;margin:auto;padding:24px 20px 80px}
+header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:16px}
+.logo{font:800 22px "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.04em}
+.logo i,.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--red);margin-left:4px}
+.label{color:var(--mut);font-size:11px;letter-spacing:.2em;text-transform:uppercase}
+h1{font:800 clamp(52px,11vw,128px)/.86 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.06em;margin:56px 0 20px;text-transform:uppercase}
+h1 span{color:var(--red)}
+.sub{color:var(--mut);max-width:34rem;margin-bottom:32px}
+form{display:flex;gap:8px;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:8px}
+input[type=text]{flex:1;min-width:220px;background:none;border:0;color:var(--fg);font:inherit;font-size:16px;padding:12px 14px}
+button,.btn{font:500 13px "DM Mono",monospace;cursor:pointer;border-radius:99px;border:1px solid var(--line);background:none;color:var(--fg);padding:10px 18px;text-decoration:none;transition:.15s}
+button:hover,.btn:hover{border-color:var(--fg)}
+button:active{transform:scale(.97)}
+.primary{background:var(--red);border-color:var(--red);color:#0b0b0a}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.opt{display:flex;gap:10px;align-items:center;margin-top:14px;color:var(--mut);cursor:pointer}
+.opt input{accent-color:var(--red);width:16px;height:16px}
+#msg{color:var(--red);min-height:21px;margin-top:8px}
+section{margin-top:56px}
+section>.label{display:block;border-bottom:1px solid var(--line);padding-bottom:10px}
+.row{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;padding:18px 0;border-bottom:1px solid var(--line)}
+.name{font:500 20px "Bricolage Grotesque",system-ui,sans-serif;word-break:break-all}
+.meta{color:var(--mut);font-variant-numeric:tabular-nums;font-size:12px;word-break:break-word}
+.rec .meta{color:var(--fg)}
+.rec .dot{margin:0 8px 2px 0;animation:b 1.4s infinite}
+@keyframes b{50%{opacity:.2}}
+.acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.empty{color:var(--mut);padding:24px 0}
+dialog{margin:auto;background:#000;border:1px solid var(--line);border-radius:20px;padding:12px;max-width:min(92vw,480px);color:var(--fg)}
+dialog::backdrop{background:#000c}
+video{display:block;width:100%;max-height:75vh;margin-bottom:10px}
+footer{margin-top:64px;color:var(--mut);font-size:12px}
+@media(max-width:560px){.row{grid-template-columns:1fr}.acts{justify-content:flex-start}form button{width:100%}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body><main>
+<header><div class="logo">rakam<i></i></div><div class="label">Runs on your computer</div></header>
+<h1>Go live.<br>Keep it<span>.</span></h1>
+<p class="sub">Paste a username or LIVE link. No time limit, no expiry, no queue. Files stay in your own folder.</p>
+<form id="f">
+  <input type="text" id="t" placeholder="@yourname or tiktok.com/@name/live" aria-label="TikTok username or LIVE link" autocomplete="off" required>
+  <button class="primary">Start recording</button>
+</form>
+<label class="opt"><input type="checkbox" id="auto"> Auto-record: wait until this account goes live, every time</label>
+<p id="msg" role="alert"></p>
+<section><span class="label">On air &amp; waiting</span><div id="jobs"></div></section>
+<section><span class="label">Library</span><div id="files"></div></section>
+<footer>For your own LIVEs, or with the host's permission.</footer>
+</main>
+<dialog id="d"><video id="v" controls playsinline></video><button id="x">Close</button></dialog>
+<script>
+const $=s=>document.querySelector(s);
+const el=(tag,props={},...kids)=>{const n=Object.assign(document.createElement(tag),props);n.append(...kids);return n};
+const mb=b=>b>1e9?(b/1e9).toFixed(2)+' GB':(b/1e6).toFixed(1)+' MB';
+const dur=s=>[s/3600,s/60%60,s%60].map(x=>String(Math.floor(x)).padStart(2,'0')).join(':');
+async function api(url,method='GET',body){
+  const r=await fetch(url,{method,headers:{'X-Rakam':'1','Content-Type':'application/json'},body:body&&JSON.stringify(body)});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.error||'Request failed');
+  return d;
+}
+const names={checking:'Checking…',waiting:'Waiting for LIVE',recording:'Recording',saving:'Saving MP4…',done:'Finished',error:'Stopped'};
+let last='';
+async function refresh(){
+  let s;try{s=await api('/api/state')}catch{$('#msg').textContent='Recorder is not running. Start app.py again.';return}
+  $('#jobs').replaceChildren(...(s.jobs.length?s.jobs.map(j=>{
+    const rec=j.state==='recording', over=['done','error'].includes(j.state);
+    const meta=el('div',{className:'meta'});
+    if(rec)meta.append(el('i',{className:'dot'}),`REC ${dur(Date.now()/1000-j.started)} · ${mb(j.size)}`);
+    else meta.textContent=names[j.state]+(j.note&&j.state==='error'?' — '+j.note:'')+(j.auto&&!over?' · auto':'');
+    return el('div',{className:'row'+(rec?' rec':'')},el('div',{},el('div',{className:'name',textContent:'@'+j.user}),meta),
+      el('button',{textContent:over?'Dismiss':'Stop',onclick:()=>api(`/api/jobs/${j.id}/stop`,'POST').then(refresh)}));
+  }):[el('p',{className:'empty',textContent:'Nothing running yet.'})]));
+  const sig=JSON.stringify(s.files);if(sig===last)return;last=sig;
+  $('#files').replaceChildren(...(s.files.length?s.files.map(f=>{
+    const u='/files/'+encodeURIComponent(f.name);
+    return el('div',{className:'row'},el('div',{},el('div',{className:'name',textContent:f.name}),
+      el('div',{className:'meta',textContent:`${new Date(f.time*1000).toLocaleString()} · ${mb(f.size)}`})),
+      el('div',{className:'acts'},
+        el('button',{textContent:'Play',onclick:()=>{$('#v').src=u;$('#d').showModal();$('#v').play()}}),
+        el('a',{className:'btn',href:u+'?dl=1',textContent:'Download'}),
+        el('button',{textContent:'Delete',onclick:()=>confirm('Delete '+f.name+'?')&&api(u,'DELETE').then(refresh)})));
+  }):[el('p',{className:'empty',textContent:'Your MP4s will appear here.'})]));
+}
+$('#f').onsubmit=async e=>{e.preventDefault();$('#msg').textContent='';
+  try{await api('/api/record','POST',{target:$('#t').value,auto:$('#auto').checked});$('#t').value=''}catch(err){$('#msg').textContent=err.message}
+  refresh()};
+$('#x').onclick=()=>$('#d').close();
+$('#d').onclose=()=>{$('#v').pause();$('#v').removeAttribute('src')};
+refresh();setInterval(refresh,1500);
+</script></body></html>
